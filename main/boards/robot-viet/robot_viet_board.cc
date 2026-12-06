@@ -10,11 +10,14 @@
 #include "mcp_server.h"
 #include "led/single_led.h"
 #include "adc_battery_monitor.h"
+#include "lvgl_theme.h"
 
 #include <atomic>
 #include <cmath>
 #include <esp_log.h>
 #include <esp_timer.h>
+#include <esp_random.h>
+#include <string>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <driver/i2c_master.h>
@@ -74,6 +77,188 @@ private:
     }
 };
 
+// ---------------------------------------------------------------------------
+// Mat robot: 2 mat to thay cho emoji nho mac dinh. Moi cam xuc la mot kieu mat.
+// ---------------------------------------------------------------------------
+class RobotEyesDisplay : public SpiLcdDisplay {
+public:
+    using SpiLcdDisplay::SpiLcdDisplay;
+
+    void SetupUI() override {
+        SpiLcdDisplay::SetupUI();
+        auto* dark = LvglThemeManager::GetInstance().GetTheme("dark");
+        if (dark != nullptr) {
+            SetTheme(dark);
+        }
+        DisplayLockGuard lock(this);
+        if (emoji_box_ != nullptr) {
+            lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
+        }
+        lv_obj_t* screen = lv_screen_active();
+        for (int i = 0; i < 2; i++) {
+            eye_[i] = lv_obj_create(screen);
+            lv_obj_remove_style_all(eye_[i]);
+            lv_obj_set_style_bg_opa(eye_[i], LV_OPA_COVER, 0);
+            lv_obj_remove_flag(eye_[i], (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+
+            arc_[i] = lv_arc_create(screen);
+            lv_obj_set_size(arc_[i], 64, 64);
+            lv_obj_remove_style(arc_[i], nullptr, LV_PART_KNOB);
+            lv_obj_remove_flag(arc_[i], LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_style_arc_opa(arc_[i], LV_OPA_TRANSP, LV_PART_INDICATOR);
+            lv_obj_set_style_arc_rounded(arc_[i], true, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(arc_[i], LV_OPA_TRANSP, 0);
+            lv_obj_set_style_pad_all(arc_[i], 0, 0);
+
+            cheek_[i] = lv_obj_create(screen);
+            lv_obj_remove_style_all(cheek_[i]);
+            lv_obj_set_size(cheek_[i], 34, 16);
+            lv_obj_set_style_radius(cheek_[i], LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_opa(cheek_[i], LV_OPA_80, 0);
+            lv_obj_set_style_bg_color(cheek_[i], lv_color_hex(0xFF6B9A), 0);
+            lv_obj_set_pos(cheek_[i], i == 0 ? 38 : 168, 146);
+        }
+        mouth_ = lv_arc_create(screen);
+        lv_obj_set_size(mouth_, 40, 40);
+        lv_obj_remove_style(mouth_, nullptr, LV_PART_KNOB);
+        lv_obj_remove_flag(mouth_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_arc_opa(mouth_, LV_OPA_TRANSP, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_rounded(mouth_, true, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(mouth_, 6, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(mouth_, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(mouth_, LV_OPA_TRANSP, 0);
+        lv_arc_set_bg_angles(mouth_, 20, 160);
+        lv_obj_set_pos(mouth_, 100, 128);
+
+        tear_ = lv_obj_create(screen);
+        lv_obj_remove_style_all(tear_);
+        lv_obj_set_size(tear_, 10, 22);
+        lv_obj_set_style_radius(tear_, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(tear_, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(tear_, lv_color_hex(0x5AC8FA), 0);
+
+        timer_ = lv_timer_create(TimerCb, 33, this);
+        Apply("neutral");
+    }
+
+    bool SetEmotion(const char* emotion) override {
+        DisplayLockGuard lock(this);
+        Apply(emotion != nullptr ? emotion : "neutral");
+        return true;
+    }
+
+private:
+    enum Mode { kRect, kArcUp, kArcDown, kCircle };
+    lv_obj_t* eye_[2] = {};
+    lv_obj_t* arc_[2] = {};
+    lv_obj_t* cheek_[2] = {};
+    lv_obj_t* mouth_ = nullptr;
+    lv_obj_t* tear_ = nullptr;
+    lv_timer_t* timer_ = nullptr;
+    std::string emotion_;
+    Mode mode_ = kRect;
+    int w_[2] = {46, 46}, h_[2] = {72, 72};
+    int dy_ = 0;
+    bool blink_ = true, look_ = true, shake_ = false, sway_ = false;
+    int64_t next_blink_ms_ = 0, blink_until_ms_ = 0;
+
+    static constexpr int kCx[2] = {75, 165};
+    static constexpr int kCy = 108;
+
+    void Show(lv_obj_t* o, bool on) {
+        if (o == nullptr) return;
+        if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    void Apply(const std::string& e) {
+        if (eye_[0] == nullptr) return;   // SetupUI chua chay
+        emotion_ = e;
+        uint32_t color = 0x00E5FF;
+        bool cheeks = false, mouth = false, tear = false;
+        mode_ = kRect;
+        w_[0] = w_[1] = 46; h_[0] = h_[1] = 72; dy_ = 0;
+        blink_ = true; look_ = false; shake_ = false; sway_ = false;
+
+        if (e == "happy" || e == "laughing" || e == "funny" || e == "delicious" || e == "confident") {
+            mode_ = kArcUp; mouth = true; cheeks = (e == "laughing" || e == "funny");
+            blink_ = false;
+        } else if (e == "loving" || e == "kissy") {
+            mode_ = kArcUp; color = 0xFF5C8A; cheeks = true; mouth = true; blink_ = false;
+        } else if (e == "relaxed" || e == "embarrassed") {
+            mode_ = kArcDown; cheeks = true; blink_ = false; sway_ = true;
+        } else if (e == "sleepy") {
+            w_[0] = w_[1] = 50; h_[0] = h_[1] = 8; dy_ = 14; blink_ = false; sway_ = true;
+        } else if (e == "sad" || e == "crying") {
+            color = 0x4DA6FF; h_[0] = h_[1] = 48; dy_ = 14; tear = (e == "crying");
+        } else if (e == "angry") {
+            color = 0xFF3B30; w_[0] = w_[1] = 52; h_[0] = h_[1] = 40; dy_ = 6;
+        } else if (e == "surprised" || e == "shocked") {
+            mode_ = kCircle; w_[0] = w_[1] = h_[0] = h_[1] = 64; blink_ = false;
+            shake_ = (e == "shocked"); color = shake_ ? 0xFFD60A : 0x00E5FF;
+        } else if (e == "thinking" || e == "confused") {
+            h_[1] = 44; dy_ = -8; look_ = true;
+        } else if (e == "winking" || e == "silly" || e == "cool") {
+            h_[1] = 10; blink_ = false; mouth = true;
+        } else {
+            look_ = true;   // neutral va cac cam xuc khac
+        }
+
+        for (int i = 0; i < 2; i++) {
+            bool arc = (mode_ == kArcUp || mode_ == kArcDown);
+            Show(eye_[i], !arc);
+            Show(arc_[i], arc);
+            Show(cheek_[i], cheeks);
+            lv_obj_set_style_bg_color(eye_[i], lv_color_hex(color), 0);
+            lv_obj_set_style_radius(eye_[i], mode_ == kCircle ? LV_RADIUS_CIRCLE : 20, 0);
+            if (arc) {
+                lv_obj_set_style_arc_color(arc_[i], lv_color_hex(color), LV_PART_MAIN);
+                lv_obj_set_style_arc_width(arc_[i], mode_ == kArcUp ? 12 : 8, LV_PART_MAIN);
+                if (mode_ == kArcUp) lv_arc_set_bg_angles(arc_[i], 200, 340);
+                else lv_arc_set_bg_angles(arc_[i], 20, 160);
+            }
+        }
+        Show(mouth_, mouth);
+        Show(tear_, tear);
+        if (tear) lv_obj_set_pos(tear_, kCx[0] - 5, kCy + 40);
+        Tick(true);
+    }
+
+    static void TimerCb(lv_timer_t* t) {
+        static_cast<RobotEyesDisplay*>(lv_timer_get_user_data(t))->Tick(false);
+    }
+
+    void Tick(bool force) {
+        if (eye_[0] == nullptr) return;
+        int64_t now = esp_timer_get_time() / 1000;
+        if (next_blink_ms_ == 0) next_blink_ms_ = now + 3000;
+        bool blinking = false;
+        if (blink_) {
+            if (now >= next_blink_ms_) {
+                blink_until_ms_ = now + 130;
+                next_blink_ms_ = now + 2500 + (esp_random() % 2500);
+            }
+            blinking = now < blink_until_ms_;
+        }
+        int dx = look_ ? (int)(sinf(now / 1500.0f) * 10) : 0;
+        int dy = dy_;
+        if (shake_) dx += (int)(esp_random() % 7) - 3;
+        if (sway_) dy += (int)(sinf(now / 400.0f) * 3);
+
+        for (int i = 0; i < 2; i++) {
+            int cx = kCx[i] + dx, cy = kCy + dy;
+            if (mode_ == kArcUp || mode_ == kArcDown) {
+                lv_obj_set_pos(arc_[i], cx - 32, cy - 22);
+            } else {
+                int h = blinking ? 6 : h_[i];
+                lv_obj_set_size(eye_[i], w_[i], h);
+                lv_obj_set_pos(eye_[i], cx - w_[i] / 2, cy - h / 2);
+            }
+        }
+        (void)force;
+    }
+};
+
 class RobotVietBoard : public WifiBoard {
 private:
     Button boot_button_;
@@ -130,9 +315,9 @@ private:
         esp_lcd_panel_swap_xy(panel, DISPLAY_SWAP_XY);
         esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
 
-        display_ = new SpiLcdDisplay(panel_io, panel, DISPLAY_WIDTH, DISPLAY_HEIGHT,
-                                     DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y,
-                                     DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+        display_ = new RobotEyesDisplay(panel_io, panel, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                                        DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y,
+                                        DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
     // ---------------- Nut BOOT ----------------
