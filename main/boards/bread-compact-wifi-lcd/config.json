@@ -5,8 +5,7 @@
         {
             "name": "bread-compact-wifi-lcd",
             "sdkconfig_append": [
-                "CONFIG_LCD_GC9A01_240X240=y",
-                "CONFIG_LANGUAGE_VI_VN=y"
+                "CONFIG_LCD_GC9A01_240X240=y"
             ]
         }
     ]
