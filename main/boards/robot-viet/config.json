@@ -1,0 +1,10 @@
+{
+    "type": "robot-viet",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "robot-viet",
+            "sdkconfig_append": []
+        }
+    ]
+}
