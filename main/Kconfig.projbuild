@@ -454,6 +454,9 @@ choice BOARD_TYPE
     config BOARD_TYPE_QUANDONG_S3_DEV_4_0_LCD
         bool "Quandong ESP32-S3 4.0-inch SPI LCD (全动 4.0寸)"
         depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_ROBOT_VIET
+        bool "Robot Viet (ESP32-S3 + GC9A01 + MPU6050)"
+        depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_RYMCU_BIGSMART
         bool "RYMCU BigSmart"
         depends on IDF_TARGET_ESP32S3
