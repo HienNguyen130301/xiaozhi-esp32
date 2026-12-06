@@ -58,6 +58,7 @@
 
 
 // ===== Robot Viet: phan cung bo sung =====
+// Tu danh thuc "Dau Ngu" (phien am "dou nu") dat trong .github/workflows/build.yml
 // MPU6050 (I2C)
 #define IMU_I2C_SDA_PIN   GPIO_NUM_17
 #define IMU_I2C_SCL_PIN   GPIO_NUM_18
