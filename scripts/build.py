@@ -339,7 +339,7 @@ def _wake_word_sdkconfig_options(
         threshold = int(parts[2]) if len(parts) > 2 and parts[2] else 20
         if target not in _AFE_WAKE_WORD_TARGETS:
             raise ValueError(f"Custom wake word is not supported for target {target}")
-        if not re.fullmatch(r"[a-z]+(?: [a-z]+)*", phrase):
+        if not re.fullmatch(r"[a-z]+(?: [a-z]+)*(?:;[a-z]+(?: [a-z]+)*)*", phrase):
             raise ValueError(f"Custom wake word must be lowercase pinyin words: {phrase!r}")
         if '"' in display or not 1 <= threshold <= 99:
             raise ValueError("Invalid custom wake word display text or threshold")
