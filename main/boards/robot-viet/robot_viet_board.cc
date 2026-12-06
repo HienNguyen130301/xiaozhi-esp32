@@ -141,10 +141,19 @@ public:
         Apply("neutral");
     }
 
+    // Mat do AI / he thong dat. Neu robot dang lam nung thi doi lam nung xong moi doi.
     bool SetEmotion(const char* emotion) override {
         DisplayLockGuard lock(this);
-        Apply(emotion != nullptr ? emotion : "neutral");
+        base_emotion_ = emotion != nullptr ? emotion : "neutral";
+        if (reaction_until_ms_ == 0) Apply(base_emotion_);
         return true;
+    }
+
+    // Phan ung cam bien (vo dau, lac...): hien mat tam thoi roi tra lai mat cu.
+    void React(const char* emotion, int ms) {
+        DisplayLockGuard lock(this);
+        reaction_until_ms_ = esp_timer_get_time() / 1000 + ms;
+        Apply(emotion);
     }
 
 private:
@@ -156,6 +165,8 @@ private:
     lv_obj_t* tear_ = nullptr;
     lv_timer_t* timer_ = nullptr;
     std::string emotion_;
+    std::string base_emotion_ = "neutral";
+    int64_t reaction_until_ms_ = 0;
     Mode mode_ = kRect;
     int w_[2] = {46, 46}, h_[2] = {72, 72};
     int dy_ = 0;
@@ -231,6 +242,11 @@ private:
     void Tick(bool force) {
         if (eye_[0] == nullptr) return;
         int64_t now = esp_timer_get_time() / 1000;
+        if (!force && reaction_until_ms_ != 0 && now >= reaction_until_ms_) {
+            reaction_until_ms_ = 0;
+            Apply(base_emotion_);
+            return;
+        }
         if (next_blink_ms_ == 0) next_blink_ms_ = now + 3000;
         bool blinking = false;
         if (blink_) {
@@ -255,14 +271,13 @@ private:
                 lv_obj_set_pos(eye_[i], cx - w_[i] / 2, cy - h / 2);
             }
         }
-        (void)force;
     }
 };
 
 class RobotVietBoard : public WifiBoard {
 private:
     Button boot_button_;
-    LcdDisplay* display_ = nullptr;
+    RobotEyesDisplay* display_ = nullptr;
     AdcBatteryMonitor* battery_ = nullptr;
 
     i2c_master_bus_handle_t i2c_bus_ = nullptr;
@@ -276,7 +291,6 @@ private:
     std::atomic<int> pat_count_{0};
     std::atomic<int> shake_count_{0};
     std::atomic<bool> lifted_{false};
-    int64_t reaction_until_us_ = 0;
 
     // ---------------- Man hinh ----------------
     void InitializeSpi() {
@@ -380,15 +394,10 @@ private:
         touch_sensor_start_continuous_scanning(touch_sens_);
     }
 
-    // Phan ung: doi mat trong vai giay khi robot dang ranh
+    // Phan ung: doi mat vai giay o moi trang thai (ranh, dang nghe, dang noi),
+    // khong ngat cuoc tro chuyen.
     void React(const char* emotion, int ms) {
-        auto& app = Application::GetInstance();
-        app.Schedule([this, emotion, ms]() {
-            auto& a = Application::GetInstance();
-            if (a.GetDeviceState() != kDeviceStateIdle) return;
-            display_->SetEmotion(emotion);
-            reaction_until_us_ = esp_timer_get_time() + (int64_t)ms * 1000;
-        });
+        if (display_ != nullptr) display_->React(emotion, ms);
     }
 
     // Vong lap cam bien: 50 Hz
@@ -424,13 +433,9 @@ private:
                             touching = false;
                             int64_t held_ms = (now - touch_start) / 1000;
                             if (held_ms > 60 && held_ms < 1500) {
-                                // Vo nhe: robot vui, neu dang ranh thi bat dau nghe
+                                // Vo nhe: chi lam nung, khong bat che do nghe
                                 self->pat_count_++;
-                                self->React("loving", 2500);
-                                Application::GetInstance().Schedule([]() {
-                                    auto& a = Application::GetInstance();
-                                    if (a.GetDeviceState() == kDeviceStateIdle) a.ToggleChatState();
-                                });
+                                self->React("loving", 1500);
                             } else if (held_ms >= 1500) {
                                 // Xoa dau lau: thu gian
                                 self->pat_count_++;
@@ -474,16 +479,6 @@ private:
                     }
                 }
                 lx = x; ly = y; lz = z; have_last = true;
-            }
-
-            // --- Het thoi gian phan ung: tra mat ve binh thuong ---
-            if (self->reaction_until_us_ && now > self->reaction_until_us_) {
-                self->reaction_until_us_ = 0;
-                Application::GetInstance().Schedule([self]() {
-                    if (Application::GetInstance().GetDeviceState() == kDeviceStateIdle) {
-                        self->display_->SetEmotion("neutral");
-                    }
-                });
             }
 
             vTaskDelay(pdMS_TO_TICKS(20));
