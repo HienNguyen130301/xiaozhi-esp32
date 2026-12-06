@@ -1210,7 +1210,9 @@ endif()
 if(IDF_TARGET STREQUAL "esp32s3")
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_usb_serial_jtag)
 endif()
-if(CONFIG_BOARD_TYPE_ROBOT_VIET)
+# Component requirements are resolved before Kconfig values exist, so the
+# robot-viet touch driver is required for every ESP32-S3 build.
+if(IDF_TARGET STREQUAL "esp32s3")
     list(APPEND MAIN_PRIV_REQUIRES_EXTRA esp_driver_touch_sens)
 endif()
 idf_component_register(SRCS ${SOURCES}
