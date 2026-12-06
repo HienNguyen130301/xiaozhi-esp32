@@ -95,6 +95,9 @@ jobs:
           if [[ "$BUILD_OPTIONS_JSON" != "null" && -n "$BUILD_OPTIONS_JSON" ]]; then
             OPTIONS+=(--build-options-json "$BUILD_OPTIONS_JSON")
           fi
+          if [[ "$BOARD" == "robot-viet" ]]; then
+            OPTIONS+=(--language vi-VN --wake-word "custom:dou nu|Đậu Ngu|15")
+          fi
           python scripts/build.py "$BOARD" --name "$VARIANT" "${OPTIONS[@]}"
 
       - name: Upload artifacts
