@@ -11,6 +11,7 @@
 #include "led/single_led.h"
 #include "adc_battery_monitor.h"
 
+#include <atomic>
 #include <cmath>
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -87,9 +88,9 @@ private:
     uint32_t touch_baseline_ = 0;
 
     // Trang thai cam xuc / su kien (de AI doc qua MCP)
-    volatile int pat_count_ = 0;
-    volatile int shake_count_ = 0;
-    volatile bool lifted_ = false;
+    std::atomic<int> pat_count_{0};
+    std::atomic<int> shake_count_{0};
+    std::atomic<bool> lifted_{false};
     int64_t reaction_until_us_ = 0;
 
     // ---------------- Man hinh ----------------
@@ -316,7 +317,7 @@ private:
                 char buf[160];
                 snprintf(buf, sizeof(buf),
                          "{\"head_pats\":%d,\"shakes\":%d,\"lifted\":%s,\"battery\":%d,\"imu\":%s,\"touch\":%s}",
-                         pat_count_, shake_count_, lifted_ ? "true" : "false", level,
+                         pat_count_.load(), shake_count_.load(), lifted_.load() ? "true" : "false", level,
                          imu_.Ok() ? "true" : "false", touch_chan_ ? "true" : "false");
                 return std::string(buf);
             });
