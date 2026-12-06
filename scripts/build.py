@@ -330,6 +330,31 @@ def _wake_word_sdkconfig_options(
     target: str,
 ) -> tuple[str, list[str], list[str]]:
     """Map a wake-word model to implementation and model Kconfig options."""
+    if wake_word.strip().casefold().startswith("custom:"):
+        # custom:<pinyin>|<display>[|threshold] -> MultiNet custom wake word
+        spec = wake_word.strip()[len("custom:"):]
+        parts = [part.strip() for part in spec.split("|")]
+        phrase = parts[0]
+        display = parts[1] if len(parts) > 1 and parts[1] else phrase
+        threshold = int(parts[2]) if len(parts) > 2 and parts[2] else 20
+        if target not in _AFE_WAKE_WORD_TARGETS:
+            raise ValueError(f"Custom wake word is not supported for target {target}")
+        if not re.fullmatch(r"[a-z]+(?: [a-z]+)*", phrase):
+            raise ValueError(f"Custom wake word must be lowercase pinyin words: {phrase!r}")
+        if '"' in display or not 1 <= threshold <= 99:
+            raise ValueError("Invalid custom wake word display text or threshold")
+        options = [
+            "CONFIG_WAKE_WORD_DISABLED=n",
+            "CONFIG_USE_ESP_WAKE_WORD=n",
+            "CONFIG_USE_AFE_WAKE_WORD=n",
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            f'CONFIG_CUSTOM_WAKE_WORD="{phrase}"',
+            f'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="{display}"',
+            f"CONFIG_CUSTOM_WAKE_WORD_THRESHOLD={threshold}",
+            "CONFIG_SR_MN_CN_MULTINET7_QUANT=y",
+        ]
+        return "custom", options, ["CONFIG_USE_CUSTOM_WAKE_WORD", "CONFIG_SR_MN_CN_MULTINET7_QUANT"]
+
     normalized = wake_word.strip().casefold().replace("-", "_")
     if normalized == "nihaoxiaozhi":
         normalized = (
