@@ -96,7 +96,7 @@ jobs:
             OPTIONS+=(--build-options-json "$BUILD_OPTIONS_JSON")
           fi
           if [[ "$BOARD" == "robot-viet" ]]; then
-            OPTIONS+=(--language vi-VN --wake-word wn9_jarvis_tts)
+            OPTIONS+=(--language vi-VN --wake-word nihaoxiaozhi)
           fi
           python scripts/build.py "$BOARD" --name "$VARIANT" "${OPTIONS[@]}"
 
