@@ -47,7 +47,12 @@ protected:
     int Read(int16_t* dest, int samples) override {
         int n = NoAudioCodecSimplex::Read(dest, samples);
         for (int i = 0; i < n; i++) {
-            int32_t v = (int32_t)dest[i] * MIC_GAIN;
+            float x = (float)dest[i];
+            raw_sum_ += x;
+            // Loc thong cao ~20Hz: bo lech DC va u u tan so thap
+            float y = x - hp_x_ + 0.992f * hp_y_;
+            hp_x_ = x; hp_y_ = y;
+            int32_t v = (int32_t)(y * MIC_GAIN);
             v = v > INT16_MAX ? INT16_MAX : (v < -INT16_MAX ? -INT16_MAX : v);
             dest[i] = (int16_t)v;
             int32_t a = v < 0 ? -v : v;
@@ -59,8 +64,9 @@ protected:
         if (now - last_log_us_ > 1000000 && count_ > 0) {
             float rms = sqrtf((float)sum_sq_ / count_);
             float db = rms > 0 ? 20.0f * log10f(rms / 32767.0f) : -99.0f;
-            ESP_LOGI("MicMeter", "peak=%d rms=%.0f (%.1f dBFS)", (int)peak_, rms, db);
-            peak_ = 0; sum_sq_ = 0; count_ = 0; last_log_us_ = now;
+            ESP_LOGI("MicMeter", "peak=%d rms=%.0f (%.1f dBFS) dc=%.0f", (int)peak_, rms, db,
+                     raw_sum_ / count_);
+            peak_ = 0; sum_sq_ = 0; count_ = 0; raw_sum_ = 0; last_log_us_ = now;
         }
         return n;
     }
@@ -70,6 +76,7 @@ private:
     int64_t sum_sq_ = 0;
     int count_ = 0;
     int64_t last_log_us_ = 0;
+    float raw_sum_ = 0, hp_x_ = 0, hp_y_ = 0;
 };
 
 // ---------------------------------------------------------------------------
