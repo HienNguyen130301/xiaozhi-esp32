@@ -30,6 +30,48 @@
 
 #define TAG "RobotViet"
 
+// He so khuech dai mic (so nguyen). 1 = giu nguyen.
+#ifndef MIC_GAIN
+#define MIC_GAIN 1
+#endif
+
+// ---------------------------------------------------------------------------
+// Codec mic/loa: nhu ban goc, them do am luong mic in ra log moi giay
+// (de kiem tra mic thu to hay nho) va he so khuech dai MIC_GAIN.
+// ---------------------------------------------------------------------------
+class MicMeterCodec : public NoAudioCodecSimplex {
+public:
+    using NoAudioCodecSimplex::NoAudioCodecSimplex;
+
+protected:
+    int Read(int16_t* dest, int samples) override {
+        int n = NoAudioCodecSimplex::Read(dest, samples);
+        for (int i = 0; i < n; i++) {
+            int32_t v = (int32_t)dest[i] * MIC_GAIN;
+            v = v > INT16_MAX ? INT16_MAX : (v < -INT16_MAX ? -INT16_MAX : v);
+            dest[i] = (int16_t)v;
+            int32_t a = v < 0 ? -v : v;
+            if (a > peak_) peak_ = a;
+            sum_sq_ += (int64_t)v * v;
+        }
+        count_ += n;
+        int64_t now = esp_timer_get_time();
+        if (now - last_log_us_ > 1000000 && count_ > 0) {
+            float rms = sqrtf((float)sum_sq_ / count_);
+            float db = rms > 0 ? 20.0f * log10f(rms / 32767.0f) : -99.0f;
+            ESP_LOGI("MicMeter", "peak=%d rms=%.0f (%.1f dBFS)", (int)peak_, rms, db);
+            peak_ = 0; sum_sq_ = 0; count_ = 0; last_log_us_ = now;
+        }
+        return n;
+    }
+
+private:
+    int32_t peak_ = 0;
+    int64_t sum_sq_ = 0;
+    int count_ = 0;
+    int64_t last_log_us_ = 0;
+};
+
 // ---------------------------------------------------------------------------
 // MPU6050: doc gia toc, phat hien lac manh va bi nhac len / dat xuong.
 // Khong co cam bien thi bo qua, robot van chay binh thuong.
@@ -536,7 +578,7 @@ public:
     }
 
     virtual AudioCodec* GetAudioCodec() override {
-        static NoAudioCodecSimplex audio_codec(AUDIO_INPUT_SAMPLE_RATE, AUDIO_OUTPUT_SAMPLE_RATE,
+        static MicMeterCodec audio_codec(AUDIO_INPUT_SAMPLE_RATE, AUDIO_OUTPUT_SAMPLE_RATE,
             AUDIO_I2S_SPK_GPIO_BCLK, AUDIO_I2S_SPK_GPIO_LRCK, AUDIO_I2S_SPK_GPIO_DOUT,
             AUDIO_I2S_MIC_GPIO_SCK, AUDIO_I2S_MIC_GPIO_WS, AUDIO_I2S_MIC_GPIO_DIN);
         return &audio_codec;
