@@ -1,6 +1,7 @@
 // Robot Viet - board cho robot de ban
 // Phan cung: ESP32-S3 N16R8 + INMP441 + MAX98357 + GC9A01 tron 1.28" + MPU6050
 //            + cam bien cham dien dung (bang dong) + do pin qua cau phan ap
+// Tu danh thuc: Hi ESP (doi 14/12/2026, dat trong build.yml)
 #include "wifi_board.h"
 #include "codecs/no_audio_codec.h"
 #include "display/lcd_display.h"
